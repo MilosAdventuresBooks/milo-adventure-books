@@ -141,3 +141,21 @@
     btn.tabIndex = gone ? 0 : -1;
   }, { rootMargin: '-' + top + 'px 0px 0px 0px' }).observe(bar);
 })();
+
+// Book video pages: a spot shows its picture until pressed, then loads YouTube's privacy-enhanced player
+// (youtube-nocookie.com, rel=0: suggestions only from the channel). Nothing loads from YouTube before that.
+(function () {
+  document.querySelectorAll('button.yt[data-yt]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var f = document.createElement('iframe');
+      f.className = 'yt';
+      f.src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(b.dataset.yt) + '?autoplay=1&rel=0&playsinline=1';
+      f.title = b.getAttribute('aria-label') || 'Video';
+      f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+      f.allowFullscreen = true;
+      f.referrerPolicy = 'strict-origin-when-cross-origin';
+      b.replaceWith(f);
+      f.focus();
+    });
+  });
+})();
