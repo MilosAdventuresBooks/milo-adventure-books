@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Bookshelf">
+  <meta name="robots" content="noindex">
+  <title>Bookshelf</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="reader.css">
+</head>
+<body>
+  <main id="shelf">
+    <header>
+      <h1>Bookshelf</h1>
+      <div>
+        <button id="edit" type="button" hidden>Remove books</button>
+        <label class="button">Add books<input id="files" type="file" multiple hidden></label>
+      </div>
+    </header>
+    <p id="status" role="status"></p>
+    <p id="empty" hidden>No books yet. Tap <b>Add books</b> and choose your <b>.mbook</b> files.</p>
+    <div id="books"></div>
+  </main>
+
+  <section id="reader" hidden>
+    <div id="stage"></div>
+    <nav id="bar">
+      <button id="close" type="button">‹ Shelf</button>
+      <button id="resume" type="button">Carry on ›</button>
+      <input id="slider" type="range" min="0" step="1" aria-label="Page">
+      <button id="mode" type="button"></button>
+    </nav>
+  </section>
+
+  <script src="reader.js"></script>
+</body>
+</html>

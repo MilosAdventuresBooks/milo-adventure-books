@@ -1,0 +1,308 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const stage = $('stage');
+const BLANK = null;
+
+// ---------- storage: whole book files live in IndexedDB on the iPad ----------
+const database = new Promise((resolve, reject) => {
+  const request = indexedDB.open('bookshelf', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('books', { keyPath: 'code' });
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+async function store(mode, action) {
+  const db = await database;
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('books', mode);
+    const request = action(transaction.objectStore('books'));
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onerror = transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+async function parseBook(file) {
+  const start = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  if (String.fromCharCode(...start.slice(0, 4)) !== 'MBK1') throw new Error('not a book file');
+  const length = new DataView(start.buffer).getUint32(4, true);
+  const header = JSON.parse(await file.slice(8, 8 + length).text());
+  return { ...header, data: 8 + length, file };
+}
+
+const imageBlob = (book, [offset, length]) =>
+  book.file.slice(book.data + offset, book.data + offset + length, 'image/jpeg');
+
+// ---------- shelf ----------
+let shelfUrls = [];
+
+async function showShelf() {
+  const books = await store('readonly', (s) => s.getAll());
+  books.sort((a, b) => a.series.localeCompare(b.series) || a.title.localeCompare(b.title));
+  shelfUrls.forEach(URL.revokeObjectURL);
+  shelfUrls = [];
+  const container = $('books');
+  container.textContent = '';
+  let row, series;
+  for (const book of books) {
+    if (book.series !== series) {
+      series = book.series;
+      const heading = document.createElement('h2');
+      heading.textContent = series;
+      row = document.createElement('div');
+      row.className = 'row';
+      container.append(heading, row);
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'book';
+    const cover = new Image();
+    cover.src = URL.createObjectURL(imageBlob(book, book.front));
+    cover.alt = '';
+    shelfUrls.push(cover.src);
+    button.append(cover, book.title);
+    button.onclick = () => ($('shelf').classList.contains('editing') ? removeBook(book) : openBook(book));
+    row.append(button);
+  }
+  $('empty').hidden = books.length > 0;
+  $('edit').hidden = books.length === 0;
+}
+
+async function removeBook(book) {
+  if (!confirm(`Remove "${book.title}" from this iPad?`)) return;
+  await store('readwrite', (s) => s.delete(book.code));
+  await showShelf();
+}
+
+$('edit').onclick = () => {
+  const editing = $('shelf').classList.toggle('editing');
+  $('edit').textContent = editing ? 'Done' : 'Remove books';
+};
+
+$('files').onchange = async (event) => {
+  const files = [...event.target.files];
+  const failed = [];
+  navigator.storage?.persist?.();
+  for (const [index, file] of files.entries()) {
+    $('status').textContent = `Adding ${index + 1} of ${files.length}: ${file.name}`;
+    try {
+      const book = await parseBook(file);
+      const previous = await store('readonly', (s) => s.get(book.code));
+      await store('readwrite', (s) => s.put({ ...book, page: previous?.page ?? 0 }));
+    } catch (error) {
+      console.error(file.name, error);
+      failed.push(`${file.name} (${error?.message ?? 'could not be saved'})`);
+    }
+  }
+  event.target.value = '';
+  $('status').textContent = failed.length ? `Could not add: ${failed.join(', ')}` : '';
+  await showShelf();
+};
+
+// ---------- reader ----------
+let book, views, position, turning = false, wakeLock;
+let twoPages = localStorage.getItem('twoPages') !== 'no';
+const urls = new Map();
+
+/** Each view is [left, right] in two-page mode, or [page] in one-page mode. */
+function buildViews() {
+  if (!twoPages) {
+    return [[book.front], ...book.pages.filter((p) => !p[2]).map((p) => [p]), [book.back]];
+  }
+  // Page 1 is a right-hand page, facing the inside of the front cover.
+  const inside = [BLANK, ...book.pages];
+  if (inside.length % 2) inside.push(BLANK);
+  const spreads = [[book.front]];
+  for (let i = 0; i < inside.length; i += 2) spreads.push([inside[i], inside[i + 1]]);
+  return [...spreads, [book.back]];
+}
+
+function url(span) {
+  if (!urls.has(span[0])) urls.set(span[0], URL.createObjectURL(imageBlob(book, span)));
+  return urls.get(span[0]);
+}
+
+function fill(element, span) {
+  if (span) {
+    const image = new Image();
+    image.src = url(span);
+    image.alt = '';
+    element.append(image);
+  }
+  return element;
+}
+
+function pageSize(perView) {
+  const width = Math.min(stage.clientWidth / perView, stage.clientHeight * book.aspect);
+  return { width: Math.floor(width), height: Math.floor(width / book.aspect) };
+}
+
+function drawView(view) {
+  const spread = document.createElement('div');
+  spread.className = view.length === 2 ? 'spread two' : 'spread';
+  const { width, height } = pageSize(view.length);
+  view.forEach((span, side) => {
+    const page = document.createElement('div');
+    page.className = `page ${side ? 'right' : 'left'}`;
+    page.style.width = `${width}px`;
+    page.style.height = `${height}px`;
+    spread.append(fill(page, span));
+  });
+  return spread;
+}
+
+async function preload() {
+  const near = [position - 1, position + 1, position + 2].flatMap((i) => views[i] ?? []).filter(Boolean);
+  await Promise.all(near.map((span) => {
+    const image = new Image();
+    image.src = url(span);
+    return image.decode().catch(() => {});
+  }));
+}
+
+function render() {
+  stage.replaceChildren(drawView(views[position]));
+  $('slider').value = position;
+  // Remember the last interior page on screen (1-based); the covers leave the saved place alone.
+  const shown = views[position].map((span) => book.pages.indexOf(span) + 1).filter(Boolean);
+  if (shown.length) book.page = Math.max(...shown);
+  if (position > 0) $('resume').hidden = true;
+  preload();
+}
+
+/** Turn one leaf over the spine when moving between two spreads; otherwise fade. */
+async function go(target) {
+  if (turning || target < 0 || target >= views.length || target === position) return;
+  turning = true;
+  try {
+    await turn(target);
+  } finally {
+    turning = false;
+  }
+}
+
+async function turn(target) {
+  const from = views[position];
+  const to = views[target];
+  const forward = target > position;
+  position = target;
+  if (from.length === 2 && to.length === 2) {
+    const spread = drawView(forward ? [from[0], to[1]] : [to[0], from[1]]);
+    const leaf = document.createElement('div');
+    leaf.className = 'leaf';
+    leaf.style.left = forward ? '50%' : '0';
+    leaf.style.transformOrigin = forward ? 'left center' : 'right center';
+    leaf.append(
+      fill(Object.assign(document.createElement('div'), { className: `face ${forward ? 'front' : 'back'}` }), from[forward ? 1 : 0]),
+      fill(Object.assign(document.createElement('div'), { className: `face ${forward ? 'back' : 'front'}` }), to[forward ? 0 : 1]),
+    );
+    // The face seen first must be the unrotated one.
+    leaf.children[0].style.transform = 'none';
+    leaf.children[1].style.transform = 'rotateY(180deg)';
+    spread.append(leaf);
+    await Promise.all([...spread.querySelectorAll('img')].map((image) => image.decode().catch(() => {})));
+    stage.replaceChildren(spread);
+    await leaf.animate(
+      [{ transform: 'rotateY(0deg)' }, { transform: `rotateY(${forward ? -180 : 180}deg)` }],
+      { duration: 550, easing: 'ease-in-out', fill: 'forwards' },
+    ).finished;
+    render();
+  } else {
+    render();
+    await stage.firstChild.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 250 }).finished;
+  }
+}
+
+async function keepAwake() {
+  try {
+    wakeLock = await navigator.wakeLock?.request('screen');
+  } catch (error) {
+    console.warn('Screen may dim while reading:', error);
+  }
+}
+
+function setMode() {
+  views = buildViews();
+  $('slider').max = views.length - 1;
+  $('mode').textContent = twoPages ? 'One page' : 'Two pages';
+}
+
+/** Index of the view holding interior page `page` (1-based), or the next one if it was skipped as blank. */
+function viewFor(page) {
+  if (!page) return 0;
+  const found = views.findIndex((view) => view.some((span) => book.pages.indexOf(span) >= page - 1));
+  return found < 0 ? views.length - 1 : found;
+}
+
+function openBook(chosen) {
+  book = chosen;
+  $('shelf').hidden = true;
+  $('reader').hidden = false;
+  $('bar').hidden = true;
+  setMode();
+  position = 0; // always start on the little cover
+  render();
+  const carryOn = viewFor(book.page) > 1;
+  $('resume').hidden = !carryOn;
+  $('bar').hidden = !carryOn;
+  keepAwake();
+}
+
+async function closeBook() {
+  const finished = position === views.length - 1;
+  await store('readwrite', (s) => s.put({ ...book, page: finished ? 0 : book.page }));
+  urls.forEach(URL.revokeObjectURL);
+  urls.clear();
+  stage.replaceChildren();
+  wakeLock?.release();
+  wakeLock = undefined;
+  $('reader').hidden = true;
+  $('shelf').hidden = false;
+}
+
+$('close').onclick = closeBook;
+$('resume').onclick = () => {
+  $('bar').hidden = true;
+  go(viewFor(book.page));
+};
+$('slider').oninput = (event) => { position = Number(event.target.value); render(); };
+$('mode').onclick = () => {
+  const page = book.page;
+  twoPages = !twoPages;
+  localStorage.setItem('twoPages', twoPages ? 'yes' : 'no');
+  setMode();
+  position = viewFor(page);
+  render();
+};
+
+// Swipe either way, or tap: left third back, right third on, middle shows the controls.
+let touchStart;
+stage.addEventListener('pointerdown', (event) => { touchStart = event.isPrimary ? event.clientX : undefined; });
+stage.addEventListener('pointerup', (event) => {
+  if (touchStart === undefined || !event.isPrimary) return;
+  const moved = event.clientX - touchStart;
+  const x = event.clientX / window.innerWidth;
+  touchStart = undefined;
+  if (Math.abs(moved) > 40) go(position + (moved < 0 ? 1 : -1));
+  else if (position === 0 && x >= 1 / 3) { $('bar').hidden = true; go(1); }
+  else if (position === 0) $('bar').hidden = !$('bar').hidden;
+  else if (x < 1 / 3) go(position - 1);
+  else if (x > 2 / 3) go(position + 1);
+  else $('bar').hidden = !$('bar').hidden;
+});
+stage.addEventListener('contextmenu', (event) => event.preventDefault());
+
+document.addEventListener('keydown', (event) => {
+  if ($('reader').hidden) return;
+  if (event.key === 'ArrowRight') go(position + 1);
+  if (event.key === 'ArrowLeft') go(position - 1);
+});
+window.addEventListener('resize', () => { if (!$('reader').hidden) render(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('reader').hidden) keepAwake();
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch((error) => console.warn('No offline support here:', error));
+}
+showShelf();
