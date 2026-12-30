@@ -1,9 +1,9 @@
 // Keeps the app itself on the iPad so it opens with no internet. Books live in IndexedDB, not here.
-const CACHE = 'bookshelf-v1'; // bump when any app file changes
+const CACHE = 'bookshelf-v2'; // bump when any app file changes
 const FILES = ['./', 'index.html', 'reader.css', 'reader.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((file) => new Request(file, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

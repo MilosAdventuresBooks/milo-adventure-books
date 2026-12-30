@@ -28,12 +28,21 @@
 
   <section id="reader" hidden>
     <div id="stage"></div>
+    <output id="bubble" hidden></output>
     <nav id="bar">
+      <div class="scrub">
+        <input id="slider" type="range" min="0" step="1" aria-label="Page">
+        <span id="where"></span>
+      </div>
       <button id="close" type="button">‹ Shelf</button>
       <button id="resume" type="button">Carry on ›</button>
-      <input id="slider" type="range" min="0" step="1" aria-label="Page">
+      <button id="pages" type="button">All pages</button>
       <button id="mode" type="button"></button>
     </nav>
+    <div id="grid" hidden role="dialog" aria-label="Choose a page">
+      <header><h2>Choose a page</h2><button id="grid-close" type="button">Close</button></header>
+      <div id="thumbs"></div>
+    </div>
   </section>
 
   <script src="reader.js"></script>

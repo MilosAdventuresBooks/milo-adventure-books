@@ -160,8 +160,19 @@ async function preload() {
   }));
 }
 
+/** What a view shows, in the book's own page numbers. */
+function label(view) {
+  if (view.includes(book.front)) return 'Front cover';
+  if (view.includes(book.back)) return 'Back cover';
+  const numbers = view.map((span) => book.pages.indexOf(span) + 1).filter(Boolean);
+  return `${numbers.length > 1 ? 'Pages' : 'Page'} ${numbers.join('–')}`;
+}
+
 function render() {
+  resetZoom();
   stage.replaceChildren(drawView(views[position]));
+  $('where').textContent = `${label(views[position])} of ${book.pages.length}`;
+  $('bubble').textContent = label(views[position]);
   $('slider').value = position;
   // Remember the last interior page on screen (1-based); the covers leave the saved place alone.
   const shown = views[position].map((span) => book.pages.indexOf(span) + 1).filter(Boolean);
@@ -186,6 +197,7 @@ async function turn(target) {
   const to = views[target];
   const forward = target > position;
   position = target;
+  resetZoom();
   if (from.length === 2 && to.length === 2) {
     const spread = drawView(forward ? [from[0], to[1]] : [to[0], from[1]]);
     const leaf = document.createElement('div');
@@ -253,6 +265,8 @@ async function closeBook() {
   await store('readwrite', (s) => s.put({ ...book, page: finished ? 0 : book.page }));
   urls.forEach(URL.revokeObjectURL);
   urls.clear();
+  closeGrid();
+  $('bubble').hidden = true;
   stage.replaceChildren();
   wakeLock?.release();
   wakeLock = undefined;
@@ -265,7 +279,10 @@ $('resume').onclick = () => {
   $('bar').hidden = true;
   go(viewFor(book.page));
 };
-$('slider').oninput = (event) => { position = Number(event.target.value); render(); };
+$('slider').oninput = (event) => { position = Number(event.target.value); $('bubble').hidden = false; render(); };
+for (const type of ['change', 'pointerup', 'pointercancel', 'blur']) {
+  $('slider').addEventListener(type, () => { $('bubble').hidden = true; });
+}
 $('mode').onclick = () => {
   const page = book.page;
   twoPages = !twoPages;
@@ -275,25 +292,191 @@ $('mode').onclick = () => {
   render();
 };
 
-// Swipe either way, or tap: left third back, right third on, middle shows the controls.
-let touchStart;
-stage.addEventListener('pointerdown', (event) => { touchStart = event.isPrimary ? event.clientX : undefined; });
+// ---------- zoom ----------
+const MAX_ZOOM = 4;
+let zoom = 1, shiftX = 0, shiftY = 0;
+
+/** Keeps the zoomed spread covering the screen, so it can never be dragged out of sight. */
+function applyZoom() {
+  const spread = stage.firstElementChild;
+  zoom = Math.min(MAX_ZOOM, Math.max(1, zoom));
+  const room = (size, space) => Math.max(0, (size * zoom - space) / 2);
+  const maxX = spread ? room(spread.offsetWidth, stage.clientWidth) : 0;
+  const maxY = spread ? room(spread.offsetHeight, stage.clientHeight) : 0;
+  shiftX = Math.min(maxX, Math.max(-maxX, shiftX));
+  shiftY = Math.min(maxY, Math.max(-maxY, shiftY));
+  stage.style.setProperty('--zoom', zoom);
+  stage.style.setProperty('--x', `${shiftX}px`);
+  stage.style.setProperty('--y', `${shiftY}px`);
+}
+
+function resetZoom() {
+  zoom = 1;
+  shiftX = shiftY = 0;
+  applyZoom();
+}
+
+/** Screen position measured from the middle of the stage, where the spread is centred. */
+function fromCentre({ clientX, clientY }) {
+  const box = stage.getBoundingClientRect();
+  return { x: clientX - box.left - box.width / 2, y: clientY - box.top - box.height / 2 };
+}
+
+/** Zoom by `factor` so that the spot under `from` ends up under `to`. */
+function zoomAbout(from, to, factor) {
+  const next = Math.min(MAX_ZOOM, Math.max(1, zoom * factor));
+  shiftX = to.x - ((from.x - shiftX) / zoom) * next;
+  shiftY = to.y - ((from.y - shiftY) / zoom) * next;
+  zoom = next;
+  applyZoom();
+}
+
+// ---------- touch ----------
+// Pinch to zoom; when zoomed, drag to look around and double tap to zoom out.
+// Otherwise swipe either way, or tap: left third back, right third on, middle shows the controls.
+const fingers = new Map();
+let touchStart, lastTap = 0;
+
+const pinch = () => {
+  const [a, b] = [...fingers.values()];
+  return { middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, width: Math.hypot(a.x - b.x, a.y - b.y) };
+};
+
+stage.addEventListener('pointerdown', (event) => {
+  if (turning) return;
+  if (event.isPrimary) fingers.clear(); // a lift that never arrived must not count as a second finger
+  stage.setPointerCapture?.(event.pointerId);
+  fingers.set(event.pointerId, fromCentre(event));
+  touchStart = fingers.size === 1 ? { x: event.clientX, y: event.clientY } : undefined;
+});
+
+stage.addEventListener('pointermove', (event) => {
+  const last = fingers.get(event.pointerId);
+  if (!last) return;
+  const now = fromCentre(event);
+  if (fingers.size === 2) {
+    const before = pinch();
+    fingers.set(event.pointerId, now);
+    const after = pinch();
+    if (before.width > 0) zoomAbout(before.middle, after.middle, after.width / before.width);
+    return;
+  }
+  fingers.set(event.pointerId, now);
+  if (fingers.size === 1 && zoom > 1) {
+    shiftX += now.x - last.x;
+    shiftY += now.y - last.y;
+    applyZoom();
+  }
+});
+
 stage.addEventListener('pointerup', (event) => {
-  if (touchStart === undefined || !event.isPrimary) return;
-  const moved = event.clientX - touchStart;
+  if (!fingers.delete(event.pointerId) || !touchStart) return;
+  const movedX = event.clientX - touchStart.x;
+  const movedY = event.clientY - touchStart.y;
   const x = event.clientX / window.innerWidth;
   touchStart = undefined;
-  if (Math.abs(moved) > 40) go(position + (moved < 0 ? 1 : -1));
+  if (zoom > 1) {
+    if (Math.hypot(movedX, movedY) > 10) return;
+    if (event.timeStamp - lastTap < 350) {
+      resetZoom();
+      $('bar').hidden = true;
+      lastTap = 0;
+    } else {
+      lastTap = event.timeStamp;
+      $('bar').hidden = !$('bar').hidden;
+    }
+    return;
+  }
+  if (Math.abs(movedX) > 40) go(position + (movedX < 0 ? 1 : -1));
   else if (position === 0 && x >= 1 / 3) { $('bar').hidden = true; go(1); }
   else if (position === 0) $('bar').hidden = !$('bar').hidden;
   else if (x < 1 / 3) go(position - 1);
   else if (x > 2 / 3) go(position + 1);
   else $('bar').hidden = !$('bar').hidden;
 });
+stage.addEventListener('pointercancel', (event) => { fingers.delete(event.pointerId); touchStart = undefined; });
 stage.addEventListener('contextmenu', (event) => event.preventDefault());
+// Trackpad pinch (and Ctrl + mouse wheel) on a computer.
+stage.addEventListener('wheel', (event) => {
+  if (!event.ctrlKey) return;
+  event.preventDefault();
+  const at = fromCentre(event);
+  zoomAbout(at, at, Math.exp(-event.deltaY / 100));
+}, { passive: false });
+
+// ---------- all pages ----------
+const THUMB_PX = 300;
+let thumbWatcher;
+
+/** Small copies are drawn only as they scroll into view, so long books do not run the iPad out of memory. */
+async function drawThumb(canvas, span) {
+  const address = URL.createObjectURL(imageBlob(book, span));
+  const image = new Image();
+  image.src = address;
+  try {
+    await image.decode();
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  } catch (error) {
+    console.warn('No thumbnail for this page:', error);
+  } finally {
+    URL.revokeObjectURL(address);
+  }
+}
+
+function openGrid() {
+  const spans = new Map();
+  thumbWatcher = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      thumbWatcher.unobserve(target);
+      drawThumb(target, spans.get(target));
+    }
+  }, { root: $('thumbs'), rootMargin: '300px' });
+  const buttons = views.map((view, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'thumb';
+    if (index === position) button.setAttribute('aria-current', 'page');
+    const pictures = document.createElement('span');
+    for (const span of view) {
+      const canvas = document.createElement('canvas');
+      canvas.width = THUMB_PX;
+      canvas.height = Math.round(THUMB_PX / book.aspect);
+      pictures.append(canvas);
+      if (span) {
+        spans.set(canvas, span);
+        thumbWatcher.observe(canvas);
+      }
+    }
+    button.append(pictures, label(view));
+    button.onclick = () => {
+      closeGrid();
+      $('bar').hidden = true;
+      position = index;
+      render();
+    };
+    return button;
+  });
+  $('thumbs').replaceChildren(...buttons);
+  $('grid').hidden = false;
+  buttons[position].scrollIntoView({ block: 'center' });
+}
+
+function closeGrid() {
+  thumbWatcher?.disconnect();
+  $('thumbs').replaceChildren();
+  $('grid').hidden = true;
+}
+
+$('pages').onclick = openGrid;
+$('grid-close').onclick = closeGrid;
 
 document.addEventListener('keydown', (event) => {
   if ($('reader').hidden) return;
+  if (!$('grid').hidden) {
+    if (event.key === 'Escape') closeGrid();
+    return;
+  }
   if (event.key === 'ArrowRight') go(position + 1);
   if (event.key === 'ArrowLeft') go(position - 1);
 });
