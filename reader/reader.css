@@ -48,6 +48,10 @@ button, .button {
 #close { margin-right: auto; }
 #mode { margin-left: auto; }
 
+#unzoom {
+  position: absolute; right: 16px; top: calc(env(safe-area-inset-top) + 16px); z-index: 7; background: #000c;
+}
+
 /* The big page number shown while dragging the slider. */
 #bubble {
   position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 24px); transform: translateX(-50%); z-index: 6;

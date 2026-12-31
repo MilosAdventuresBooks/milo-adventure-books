@@ -250,13 +250,13 @@ function openBook(chosen) {
   book = chosen;
   $('shelf').hidden = true;
   $('reader').hidden = false;
-  $('bar').hidden = true;
+  showBar(false);
   setMode();
   position = 0; // always start on the little cover
   render();
   const carryOn = viewFor(book.page) > 1;
   $('resume').hidden = !carryOn;
-  $('bar').hidden = !carryOn;
+  showBar(carryOn);
   keepAwake();
 }
 
@@ -276,7 +276,7 @@ async function closeBook() {
 
 $('close').onclick = closeBook;
 $('resume').onclick = () => {
-  $('bar').hidden = true;
+  showBar(false);
   go(viewFor(book.page));
 };
 $('slider').oninput = (event) => { position = Number(event.target.value); $('bubble').hidden = false; render(); };
@@ -294,7 +294,7 @@ $('mode').onclick = () => {
 
 // ---------- zoom ----------
 const MAX_ZOOM = 4;
-let zoom = 1, shiftX = 0, shiftY = 0;
+let zoom = 1, shiftX = 0, shiftY = 0, zoomMode = false;
 
 /** Keeps the zoomed spread covering the screen, so it can never be dragged out of sight. */
 function applyZoom() {
@@ -313,6 +313,7 @@ function applyZoom() {
 function resetZoom() {
   zoom = 1;
   shiftX = shiftY = 0;
+  setZoomMode(false);
   applyZoom();
 }
 
@@ -331,11 +332,39 @@ function zoomAbout(from, to, factor) {
   applyZoom();
 }
 
+// ---------- controls ----------
+const BAR_IDLE_MS = 8000;
+let barTimer;
+
+/** The controls put themselves away when nobody is using them. */
+function showBar(show) {
+  clearTimeout(barTimer);
+  $('bar').hidden = !show;
+  if (show) barTimer = setTimeout(() => { $('bar').hidden = true; }, BAR_IDLE_MS);
+}
+
+for (const type of ['pointerdown', 'pointerup', 'input']) {
+  $('bar').addEventListener(type, () => { if (!$('bar').hidden) showBar(true); });
+}
+
+/** Zooming is a mode of its own, entered from the controls, so small hands cannot start it. */
+function setZoomMode(on) {
+  zoomMode = on;
+  $('unzoom').hidden = !on;
+}
+
+$('zoom').onclick = () => {
+  showBar(false);
+  setZoomMode(true);
+  zoomAbout({ x: 0, y: 0 }, { x: 0, y: 0 }, 2);
+};
+$('unzoom').onclick = resetZoom;
+
 // ---------- touch ----------
-// Pinch to zoom; when zoomed, drag to look around and double tap to zoom out.
-// Otherwise swipe either way, or tap: left third back, right third on, middle shows the controls.
+// Turning is easy: swipe either way, or tap the left or right third, with any number of fingers.
+// Controls: tap the middle with one finger, or swipe up from the lower part of the screen.
+// Pinch and drag work only after the Zoom button.
 const fingers = new Map();
-let touchStart, lastTap = 0;
 
 const pinch = () => {
   const [a, b] = [...fingers.values()];
@@ -343,64 +372,61 @@ const pinch = () => {
 };
 
 stage.addEventListener('pointerdown', (event) => {
-  if (turning) return;
   if (event.isPrimary) fingers.clear(); // a lift that never arrived must not count as a second finger
   stage.setPointerCapture?.(event.pointerId);
-  fingers.set(event.pointerId, fromCentre(event));
-  touchStart = fingers.size === 1 ? { x: event.clientX, y: event.clientY } : undefined;
+  for (const other of fingers.values()) other.alone = false;
+  fingers.set(event.pointerId, {
+    ...fromCentre(event), startX: event.clientX, startY: event.clientY, alone: fingers.size === 0,
+  });
 });
 
 stage.addEventListener('pointermove', (event) => {
-  const last = fingers.get(event.pointerId);
-  if (!last) return;
+  const finger = fingers.get(event.pointerId);
+  if (!finger) return;
   const now = fromCentre(event);
+  if (!zoomMode) {
+    Object.assign(finger, now);
+    return;
+  }
   if (fingers.size === 2) {
     const before = pinch();
-    fingers.set(event.pointerId, now);
+    Object.assign(finger, now);
     const after = pinch();
     if (before.width > 0) zoomAbout(before.middle, after.middle, after.width / before.width);
     return;
   }
-  fingers.set(event.pointerId, now);
-  if (fingers.size === 1 && zoom > 1) {
-    shiftX += now.x - last.x;
-    shiftY += now.y - last.y;
+  if (fingers.size === 1) {
+    shiftX += now.x - finger.x;
+    shiftY += now.y - finger.y;
     applyZoom();
   }
+  Object.assign(finger, now);
 });
 
 stage.addEventListener('pointerup', (event) => {
-  if (!fingers.delete(event.pointerId) || !touchStart) return;
-  const movedX = event.clientX - touchStart.x;
-  const movedY = event.clientY - touchStart.y;
+  const finger = fingers.get(event.pointerId);
+  if (!fingers.delete(event.pointerId) || zoomMode) return;
+  const movedX = event.clientX - finger.startX;
+  const movedY = event.clientY - finger.startY;
   const x = event.clientX / window.innerWidth;
-  touchStart = undefined;
-  if (zoom > 1) {
-    if (Math.hypot(movedX, movedY) > 10) return;
-    if (event.timeStamp - lastTap < 350) {
-      resetZoom();
-      $('bar').hidden = true;
-      lastTap = 0;
-    } else {
-      lastTap = event.timeStamp;
-      $('bar').hidden = !$('bar').hidden;
-    }
-    return;
-  }
-  if (Math.abs(movedX) > 40) go(position + (movedX < 0 ? 1 : -1));
-  else if (position === 0 && x >= 1 / 3) { $('bar').hidden = true; go(1); }
-  else if (position === 0) $('bar').hidden = !$('bar').hidden;
-  else if (x < 1 / 3) go(position - 1);
+  const upOrDown = Math.abs(movedY) > 60 && Math.abs(movedY) > 1.5 * Math.abs(movedX);
+  if (upOrDown) {
+    if (movedY > 0) showBar(false);
+    else if (finger.startY > 0.7 * window.innerHeight) showBar(true);
+  } else if (Math.abs(movedX) > 40) go(position + (movedX < 0 ? 1 : -1));
+  else if (position === 0 && x >= 1 / 3) { showBar(false); go(1); }
+  else if (position > 0 && x < 1 / 3) go(position - 1);
   else if (x > 2 / 3) go(position + 1);
-  else $('bar').hidden = !$('bar').hidden;
+  else if (finger.alone) showBar($('bar').hidden);
 });
-stage.addEventListener('pointercancel', (event) => { fingers.delete(event.pointerId); touchStart = undefined; });
+stage.addEventListener('pointercancel', (event) => fingers.delete(event.pointerId));
 stage.addEventListener('contextmenu', (event) => event.preventDefault());
 // Trackpad pinch (and Ctrl + mouse wheel) on a computer.
 stage.addEventListener('wheel', (event) => {
   if (!event.ctrlKey) return;
   event.preventDefault();
   const at = fromCentre(event);
+  setZoomMode(true);
   zoomAbout(at, at, Math.exp(-event.deltaY / 100));
 }, { passive: false });
 
@@ -451,7 +477,7 @@ function openGrid() {
     button.append(pictures, label(view));
     button.onclick = () => {
       closeGrid();
-      $('bar').hidden = true;
+      showBar(false);
       position = index;
       render();
     };
