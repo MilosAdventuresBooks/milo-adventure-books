@@ -1,7 +1,7 @@
 'use strict';
 
 // A colouring view over the pages on screen. Built for a baby's hands: every touch on the picture paints,
-// only the colour swatches act on a tap, and everything else needs a finger held on it.
+// only the colour swatches act on one tap, and everything else needs two.
 
 // The main colours, sampled from the Colourful Picnic covers. White is left out: it cannot show on the page.
 const COLOURS = [
@@ -9,7 +9,8 @@ const COLOURS = [
   ['Purple', '#8c3cc4'], ['Pink', '#fc74a4'], ['Brown', '#8c4c1c'], ['Black', '#1a1a1a'],
 ];
 const BRUSH = 0.055; // brush width as a share of one page's width
-const HOLD_MS = 1200;
+const ARMED_MS = 3000; // how long a first tap waits for the second
+const APART_MS = 300; // quicker than this is a slap, not two taps
 
 /** What has been painted, by the pages shown, until the app is closed. Points are shares of the paper's size. */
 const paintings = new Map();
@@ -82,19 +83,27 @@ for (const type of ['pointerup', 'pointercancel']) {
   $('sheet').addEventListener(type, (event) => strokes.delete(event.pointerId));
 }
 
-/** Runs `action` only when a finger stays on the button, so a slap or a tap does nothing. */
-function onHold(button, action) {
-  let timer;
-  const stop = () => {
+/** Runs `action` on the second of two separate taps, so one slap does nothing. */
+function onTwoTaps(button, action) {
+  const label = button.textContent;
+  let armedAt = 0, timer;
+  const disarm = () => {
+    armedAt = 0;
     clearTimeout(timer);
-    button.classList.toggle('holding', false);
+    button.textContent = label;
+    button.classList.toggle('armed', false);
   };
-  button.addEventListener('pointerdown', () => {
-    stop();
-    button.classList.toggle('holding', true);
-    timer = setTimeout(() => { stop(); action(); }, HOLD_MS);
+  button.addEventListener('pointerup', () => {
+    if (!armedAt) {
+      armedAt = Date.now();
+      button.textContent = 'Tap again';
+      button.classList.toggle('armed', true);
+      timer = setTimeout(disarm, ARMED_MS);
+    } else if (Date.now() - armedAt >= APART_MS) {
+      disarm();
+      action();
+    }
   });
-  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, stop);
 }
 
 function turnPaper(step) {
@@ -120,18 +129,20 @@ const swatches = COLOURS.map(([name, value]) => {
 });
 $('swatches').replaceChildren(...swatches);
 
-onHold($('colour'), () => {
+$('colour').onclick = () => {
   showBar(false);
   $('colouring').hidden = false;
   layPaper();
-});
-onHold($('paint-done'), () => { $('colouring').hidden = true; });
-onHold($('paint-back'), () => turnPaper(-1));
-onHold($('paint-next'), () => turnPaper(1));
-onHold($('paint-clean'), () => {
+};
+onTwoTaps($('paint-done'), () => { $('colouring').hidden = true; });
+onTwoTaps($('paint-back'), () => turnPaper(-1));
+onTwoTaps($('paint-next'), () => turnPaper(1));
+onTwoTaps($('paint-clean'), () => {
   paintings.delete(paintingKey());
   layPaper();
 });
 
+// A resting finger must only paint: this stops the iPad opening its own long-press preview.
+$('sheet').addEventListener('touchstart', (event) => event.preventDefault(), { passive: false });
 $('colouring').addEventListener('contextmenu', (event) => event.preventDefault());
 window.addEventListener('resize', () => { if (!$('colouring').hidden) layPaper(); });

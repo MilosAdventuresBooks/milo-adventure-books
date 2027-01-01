@@ -24,7 +24,7 @@
     <p id="status" role="status"></p>
     <p id="empty" hidden>No books yet. Tap <b>Add books</b> and choose your <b>.mbook</b> files.</p>
     <div id="books"></div>
-    <p id="version">Version 4</p>
+    <p id="version">Version 5</p>
   </main>
 
   <section id="reader" hidden>
@@ -40,17 +40,17 @@
       <button id="resume" type="button">Carry on ›</button>
       <button id="pages" type="button">All pages</button>
       <button id="zoom" type="button">Zoom</button>
-      <button id="colour" class="hold" type="button">Hold to colour</button>
+      <button id="colour" type="button">Colour</button>
       <button id="mode" type="button"></button>
     </nav>
     <div id="colouring" hidden>
       <nav id="palette">
         <div id="swatches" role="group" aria-label="Colour"></div>
         <div class="holds">
-          <button id="paint-back" class="hold" type="button" aria-label="Hold for the page before">‹</button>
-          <button id="paint-next" class="hold" type="button" aria-label="Hold for the next page">›</button>
-          <button id="paint-clean" class="hold" type="button">Hold to clean</button>
-          <button id="paint-done" class="hold" type="button">Hold to finish</button>
+          <button id="paint-back" type="button" aria-label="Page before">‹</button>
+          <button id="paint-next" type="button" aria-label="Next page">›</button>
+          <button id="paint-clean" type="button">Clean</button>
+          <button id="paint-done" type="button">Finish</button>
         </div>
       </nav>
       <div id="sheet"><div id="paper"><canvas id="paint"></canvas></div></div>

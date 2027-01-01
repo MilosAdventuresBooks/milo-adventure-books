@@ -421,7 +421,10 @@ stage.addEventListener('pointerup', (event) => {
   else if (finger.alone) showBar($('bar').hidden);
 });
 stage.addEventListener('pointercancel', (event) => fingers.delete(event.pointerId));
-stage.addEventListener('contextmenu', (event) => event.preventDefault());
+// No long-press menus or previews anywhere, and none of the iPad's own gestures on the pages.
+document.addEventListener('contextmenu', (event) => event.preventDefault());
+document.addEventListener('dragstart', (event) => event.preventDefault());
+stage.addEventListener('touchstart', (event) => event.preventDefault(), { passive: false });
 // Trackpad pinch (and Ctrl + mouse wheel) on a computer.
 stage.addEventListener('wheel', (event) => {
   if (!event.ctrlKey) return;
