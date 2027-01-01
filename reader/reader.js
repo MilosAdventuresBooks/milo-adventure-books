@@ -100,7 +100,7 @@ $('files').onchange = async (event) => {
 };
 
 // ---------- reader ----------
-let book, views, position, turning = false, wakeLock;
+let book, views, position, turning = false, wakeLock, updateReady = false;
 let twoPages = localStorage.getItem('twoPages') !== 'no';
 const urls = new Map();
 
@@ -272,6 +272,7 @@ async function closeBook() {
   wakeLock = undefined;
   $('reader').hidden = true;
   $('shelf').hidden = false;
+  if (updateReady) location.reload();
 }
 
 $('close').onclick = closeBook;
@@ -498,7 +499,7 @@ $('pages').onclick = openGrid;
 $('grid-close').onclick = closeGrid;
 
 document.addEventListener('keydown', (event) => {
-  if ($('reader').hidden) return;
+  if ($('reader').hidden || !$('colouring').hidden) return;
   if (!$('grid').hidden) {
     if (event.key === 'Escape') closeGrid();
     return;
@@ -512,6 +513,16 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch((error) => console.warn('No offline support here:', error));
+  const updating = Boolean(navigator.serviceWorker.controller); // false on the very first visit
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!updating) return;
+    updateReady = true;
+    if ($('reader').hidden) location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then((registration) => {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') registration.update().catch(() => {});
+    });
+  }).catch((error) => console.warn('No offline support here:', error));
 }
 showShelf();

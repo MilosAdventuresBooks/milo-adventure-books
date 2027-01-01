@@ -52,6 +52,26 @@ button, .button {
   position: absolute; right: 16px; top: calc(env(safe-area-inset-top) + 16px); z-index: 7; background: #000c;
 }
 
+/* A button that must be held fills up while the finger stays on it. */
+.hold { touch-action: none; background: linear-gradient(#8a7a6c, #8a7a6c) left / 0% 100% no-repeat #4a423b; }
+.hold.holding { background-size: 100% 100%; transition: background-size 1.2s linear; }
+
+/* Colouring: multiply keeps the black lines black, so only the white takes colour. */
+#colouring { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; background: #1d1a17; touch-action: none; }
+#palette {
+  display: flex; flex-direction: column; gap: 14px; align-items: center;
+  padding: calc(env(safe-area-inset-top) + 10px) 8px 10px; background: #2b2622;
+}
+#swatches, .holds { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.holds { gap: 28px; }
+.swatch { width: 52px; height: 52px; padding: 0; border: 3px solid #0000; }
+.swatch[aria-pressed="true"] { border-color: #fff; transform: scale(1.18); }
+#sheet { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; margin: 8px 8px calc(env(safe-area-inset-bottom) + 8px); }
+#paper { position: relative; display: flex; flex: none; background: #fff; isolation: isolate; }
+#paper img { flex: 1; min-width: 0; height: 100%; object-fit: cover; pointer-events: none; }
+#paint { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: multiply; }
+#version { opacity: .5; font-size: .8rem; text-align: center; margin-top: 32px; }
+
 /* The big page number shown while dragging the slider. */
 #bubble {
   position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 24px); transform: translateX(-50%); z-index: 6;
