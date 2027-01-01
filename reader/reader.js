@@ -5,15 +5,25 @@ const stage = $('stage');
 const BLANK = null;
 
 // ---------- storage: whole book files live in IndexedDB on the iPad ----------
-const database = new Promise((resolve, reject) => {
+const openDatabase = () => new Promise((resolve, reject) => {
   const request = indexedDB.open('bookshelf', 1);
   request.onupgradeneeded = () => request.result.createObjectStore('books', { keyPath: 'code' });
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error);
 });
+let database = openDatabase();
 
 async function store(mode, action) {
-  const db = await database;
+  try {
+    return await transact(await database, mode, action);
+  } catch (error) {
+    console.warn('Opening the book store again:', error);
+    database = openDatabase();
+    return transact(await database, mode, action);
+  }
+}
+
+function transact(db, mode, action) {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('books', mode);
     const request = action(transaction.objectStore('books'));
@@ -32,6 +42,47 @@ async function parseBook(file) {
 
 const imageBlob = (book, [offset, length]) =>
   book.file.slice(book.data + offset, book.data + offset + length, 'image/jpeg');
+
+/**
+ * The open book is copied into memory. Safari can lose its hold on a file kept in IndexedDB while the app
+ * is away, and then no picture in it will load until the app is restarted.
+ */
+async function loadBook(code, retry = true) {
+  const record = await store('readonly', (s) => s.get(code));
+  try {
+    record.file = new Blob([await record.file.arrayBuffer()]);
+  } catch (error) {
+    if (!retry) throw error;
+    console.warn('Reading the book again:', code, error);
+    database = openDatabase();
+    return loadBook(code, false);
+  }
+  return record;
+}
+
+let recoveredAt = 0;
+
+/** A picture that fails to load means its file has gone stale: fetch everything afresh. */
+async function recover() {
+  if (Date.now() - recoveredAt < 5000) return;
+  recoveredAt = Date.now();
+  database = openDatabase();
+  if ($('reader').hidden) {
+    await showShelf();
+    return;
+  }
+  book = { ...await loadBook(book.code), page: book.page };
+  urls.forEach(URL.revokeObjectURL);
+  urls.clear();
+  setMode();
+  position = Math.min(position, views.length - 1);
+  render();
+  if (!$('colouring').hidden) layPaper();
+}
+
+document.addEventListener('error', (event) => {
+  if (event.target.tagName === 'IMG') recover().catch((error) => console.warn('Pictures could not be reloaded:', error));
+}, true);
 
 // ---------- shelf ----------
 let shelfUrls = [];
@@ -61,7 +112,10 @@ async function showShelf() {
     cover.alt = '';
     shelfUrls.push(cover.src);
     button.append(cover, book.title);
-    button.onclick = () => ($('shelf').classList.contains('editing') ? removeBook(book) : openBook(book));
+    button.onclick = async () => {
+      if ($('shelf').classList.contains('editing')) await removeBook(book);
+      else openBook(await loadBook(book.code));
+    };
     row.append(button);
   }
   $('empty').hidden = books.length > 0;
@@ -127,7 +181,14 @@ function fill(element, span) {
     const image = new Image();
     image.src = url(span);
     image.alt = '';
-    element.append(image);
+    if (paintingOf(span).length) {
+      const painted = document.createElement('div');
+      painted.className = 'painted';
+      painted.append(paintCanvas(span, CANVAS_WIDTH), image);
+      element.append(painted);
+    } else {
+      element.append(image);
+    }
   }
   return element;
 }
@@ -262,7 +323,11 @@ function openBook(chosen) {
 
 async function closeBook() {
   const finished = position === views.length - 1;
-  await store('readwrite', (s) => s.put({ ...book, page: finished ? 0 : book.page }));
+  try {
+    await store('readwrite', (s) => s.put({ ...book, page: finished ? 0 : book.page }));
+  } catch (error) {
+    console.warn('The page you were on could not be saved:', error);
+  }
   urls.forEach(URL.revokeObjectURL);
   urls.clear();
   closeGrid();
@@ -445,7 +510,14 @@ async function drawThumb(canvas, span) {
   image.src = address;
   try {
     await image.decode();
-    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pen = canvas.getContext('2d');
+    if (paintingOf(span).length) {
+      pen.fillStyle = '#efe3cb'; // the beige paper of .painted
+      pen.fillRect(0, 0, canvas.width, canvas.height);
+      pen.drawImage(paintCanvas(span, canvas.width), 0, 0);
+      pen.globalCompositeOperation = 'multiply';
+    }
+    pen.drawImage(image, 0, 0, canvas.width, canvas.height);
   } catch (error) {
     console.warn('No thumbnail for this page:', error);
   } finally {
