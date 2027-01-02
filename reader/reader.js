@@ -598,7 +598,10 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowLeft') go(position - 1);
 });
 // Not the window's resize event: when an iPad turns, Safari can send it before the new size is in place.
-new ResizeObserver(() => { if (!$('reader').hidden && !turning) render(); }).observe(stage);
+// The book is left alone while the colouring view covers it, and is drawn again on Finish.
+new ResizeObserver(() => {
+  if (!$('reader').hidden && $('colouring').hidden && !turning) render();
+}).observe(stage);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !$('reader').hidden) keepAwake();
 });

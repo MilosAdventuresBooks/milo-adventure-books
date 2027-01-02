@@ -3,7 +3,7 @@
 // Controls a baby cannot work: page arrows dragged up and then across, and an L drawn before anything is wiped,
 // left or opened.
 
-const LOCK_IDLE_MS = 6000; // an untouched gesture pad puts itself away
+const LOCK_IDLE_MS = 3000; // an untouched gesture pad puts itself away
 
 /** True for one line drawn down and then to the right. Scribbles are too long for their two legs. */
 function isL(points) {

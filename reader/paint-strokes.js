@@ -13,6 +13,8 @@ const COLOURS = [
 const BRUSH = 0.055; // usual brush width as a share of one page's width
 const UNIT = 1000; // saved points are thousandths of the page's width and height
 const CANVAS_WIDTH = 900; // of a coloured page shown in the book
+const SOFT_STEP = 2; // pixels between the lines that make up a soft edge
+const SOFT_BANDS = 40; // the most lines, however wide the edge
 
 const paintings = new Map(); // what has been read or painted, by storage key
 
@@ -57,23 +59,49 @@ function strokePath(pen, canvas, points, from) {
   pen.stroke();
 }
 
+let softScratch; // where a see-through soft stroke is put together before it joins the page
+
+/**
+ * A soft edge is the same line drawn over and over, narrower each time, each pass adding a little more colour.
+ * No blur filter or shadow: the iPad works those out in tiles, which showed as little blocks.
+ */
+function drawBands(pen, canvas, points, colour, width, softness) {
+  pen.strokeStyle = colour;
+  const edge = 0.95 * softness * width; // from the outermost line's side to the innermost's
+  const bands = Math.min(SOFT_BANDS, Math.max(2, Math.ceil(edge / SOFT_STEP)));
+  let covered = 0;
+  for (let band = 1; band <= bands; band++) {
+    const t = band / bands;
+    const cover = t * t * (3 - 2 * t); // how solid the stroke is once this line is down
+    pen.globalAlpha = (cover - covered) / (1 - covered);
+    covered = cover;
+    const inward = (band - 1) / (bands - 1);
+    pen.lineWidth = width * (1 + softness * (1 - 1.9 * inward));
+    strokePath(pen, canvas, points, 0);
+  }
+}
+
 /** Draws a whole stroke as one line, so a see-through one has no darker joints. */
 function drawStroke(canvas, [style, ...points]) {
   const { c, w, a, s } = styleOf(style);
   const pen = canvas.getContext('2d');
   pen.save();
-  pen.globalAlpha = a;
-  pen.strokeStyle = c;
-  pen.lineWidth = w * canvas.width;
-  if (s) {
-    // Only the blurred shadow lands on the page (Safari has no canvas blur filter): the line itself is drawn off it.
-    const away = canvas.width * 3;
-    pen.shadowColor = c;
-    pen.shadowBlur = s * 0.6 * w * canvas.width;
-    pen.shadowOffsetX = away;
-    pen.translate(-away, 0);
+  if (!s) {
+    pen.globalAlpha = a;
+    pen.strokeStyle = c;
+    pen.lineWidth = w * canvas.width;
+    strokePath(pen, canvas, points, 0);
+  } else if (a === 1) {
+    drawBands(pen, canvas, points, c, w * canvas.width, s);
+  } else {
+    // The lines overlap, so they are put together at full strength first and then laid down see-through.
+    softScratch ??= document.createElement('canvas');
+    softScratch.width = canvas.width; // also wipes it
+    softScratch.height = canvas.height;
+    drawBands(softScratch.getContext('2d'), canvas, points, c, w * canvas.width, s);
+    pen.globalAlpha = a;
+    pen.drawImage(softScratch, 0, 0);
   }
-  strokePath(pen, canvas, points, 0);
   pen.restore();
 }
 

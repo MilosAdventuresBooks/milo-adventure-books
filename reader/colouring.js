@@ -12,28 +12,34 @@ const STEP = 6; // a finger must move this far before another point is kept, to 
 // ---------- the colouring view ----------
 const paper = $('paper');
 const strokes = new Map(); // one per finger still down: the stroke it is making on each page
-let shown = []; // the pages on the paper: { span, element, canvas }
+let shown = []; // the pages on the paper: { span, element, canvas, image }
 
-/** Blank backs are left out, so a single-sided colouring page fills the screen. */
+/**
+ * Blank backs are left out, so a single-sided colouring page fills the screen. Turning the iPad only changes
+ * the size of the paper: the canvases stretch to it, so nothing is painted again and no stroke is lost.
+ */
 function layPaper() {
-  // A finger still down when the iPad turns must not lose its stroke.
-  for (const finger of strokes.values()) for (const page of finger.on.keys()) savePaint(page.span);
-  strokes.clear();
   let spans = views[position].filter((span) => span && !span[2]);
   if (!spans.length) spans = views[position].filter(Boolean);
   const sheet = $('sheet');
   const width = Math.floor(Math.min(sheet.clientWidth / spans.length, sheet.clientHeight * book.aspect));
-  const height = Math.floor(width / book.aspect);
   paper.style.width = `${width * spans.length}px`;
-  paper.style.height = `${height}px`;
+  paper.style.height = `${Math.floor(width / book.aspect)}px`;
+  if (spans.length === shown.length && spans.every((span, i) => span === shown[i].span)) return;
+  // A page turned with a finger still down must not lose its stroke.
+  for (const finger of strokes.values()) for (const page of finger.on.keys()) savePaint(page.span);
+  strokes.clear();
+  // Sharp enough for the paper whichever way up the iPad is held.
   const density = Math.min(2, window.devicePixelRatio || 1);
+  const across = Math.min(window.innerWidth, window.innerHeight) * Math.max(1, book.aspect);
+  const pixels = Math.min(1600, Math.round(across * density));
   shown = spans.map((span) => {
     const element = document.createElement('div');
     element.className = 'painted';
     const image = new Image();
     image.src = url(span);
     image.alt = '';
-    const canvas = paintCanvas(span, Math.round(width * density), image);
+    const canvas = paintCanvas(span, pixels, image);
     element.append(canvas, image);
     return { span, element, canvas, image };
   });
@@ -46,22 +52,35 @@ function layPaper() {
  */
 const spareLayers = [];
 
-function layerFor(page, { w, a, s }) {
+function layerFor(page, { a, s }) {
   if (a === 1 && !s) return undefined;
   const layer = spareLayers.pop() ?? document.createElement('canvas');
   layer.width = page.canvas.width; // also wipes it
   layer.height = page.canvas.height;
   layer.style.opacity = a;
-  layer.style.filter = s ? `blur(${s * 0.3 * w * page.element.clientWidth}px)` : '';
   page.element.insertBefore(layer, page.image);
   return layer;
 }
 
-function finishStroke(page, { stroke, layer }) {
-  if (!layer) return;
-  drawStroke(page.canvas, stroke);
-  layer.remove();
-  spareLayers.push(layer);
+/** A soft stroke is drawn afresh as it grows, at most once for each picture the screen shows. */
+function drawSoft(mark) {
+  if (mark.waiting) return;
+  mark.waiting = true;
+  requestAnimationFrame(() => {
+    mark.waiting = false;
+    if (mark.done) return; // its layer may be in use again
+    const [style, ...points] = mark.stroke;
+    mark.layer.getContext('2d').clearRect(0, 0, mark.layer.width, mark.layer.height);
+    drawStroke(mark.layer, [{ ...style, a: 1 }, ...points]); // the layer itself is see-through
+  });
+}
+
+function finishStroke(page, mark) {
+  if (!mark.layer) return;
+  mark.done = true;
+  drawStroke(page.canvas, mark.stroke);
+  mark.layer.remove();
+  spareLayers.push(mark.layer);
 }
 
 /** Where a touch falls on a page, in saved-point units. */
@@ -103,7 +122,8 @@ function extend(finger, event) {
     } else {
       continue;
     }
-    drawLatest(mark.layer ?? page.canvas, mark.stroke);
+    if (finger.style.s) drawSoft(mark);
+    else drawLatest(mark.layer ?? page.canvas, mark.stroke);
   }
 }
 
@@ -162,7 +182,7 @@ $('paint-clean').addEventListener('pointerup', () => {
       if (marks.length) noteChange(step, page.span, [], marks.splice(0).map((mark, index) => ({ index, mark })));
       savePaint(page.span);
     }
-    layPaper();
+    for (const page of shown) paintPage(page.canvas, page.span, page.image);
   });
 });
 // Undo needs no gesture of its own: the drawer it is in already did.
@@ -174,6 +194,7 @@ $('paint-done').onclick = () => {
   closeDrawer();
   askForL('Draw an L to finish', () => {
     $('colouring').hidden = true;
+    shown = []; // laid afresh next time
     render(); // the book now shows the page as coloured
   });
 };
@@ -183,5 +204,5 @@ $('paint-done').onclick = () => {
 for (const id of ['sheet', 'palette', 'lock', 'paint-back', 'paint-next', 'paint-clean', 'paint-menu']) {
   $(id).addEventListener('touchstart', (event) => event.preventDefault(), { passive: false });
 }
-// Turning the iPad: lay the paper again once the sheet has its new size. Safari's resize event can come too soon.
+// Turning the iPad: size the paper again once the sheet has its new size. Safari's resize event can come too soon.
 new ResizeObserver(() => { if (!$('colouring').hidden) layPaper(); }).observe($('sheet'));
