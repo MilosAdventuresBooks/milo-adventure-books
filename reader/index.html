@@ -24,7 +24,7 @@
     <p id="status" role="status"></p>
     <p id="empty" hidden>No books yet. Tap <b>Add books</b> and choose your <b>.mbook</b> files.</p>
     <div id="books"></div>
-    <p id="version">Version 7</p>
+    <p id="version">Version 8</p>
   </main>
 
   <section id="reader" hidden>
@@ -54,6 +54,17 @@
       <button id="paint-menu" class="corner" type="button" aria-label="More"><i></i></button>
       <aside id="drawer" hidden>
         <button id="paint-done" type="button">Finish</button>
+        <label>Size<input id="size" type="range" min="1" max="20" step="0.5"></label>
+        <label>Opacity<input id="opacity" type="range" min="10" max="100" step="5"></label>
+        <label>Soft edge<input id="soft" type="range" min="0" max="100" step="5"></label>
+        <canvas id="sample" width="440" height="120" aria-hidden="true"></canvas>
+        <h3>More colours</h3>
+        <p>Tap one to add it to your colours; tap it again to take it out.</p>
+        <div id="shades"></div>
+        <div class="own">
+          <label>Your own<input id="own" type="color" value="#2fb7a5"></label>
+          <button id="own-add" type="button">Add</button>
+        </div>
       </aside>
       <div id="lock" hidden role="dialog" aria-labelledby="lock-title">
         <div id="lock-pad">
@@ -69,6 +80,9 @@
   </section>
 
   <script src="reader.js"></script>
+  <script src="safe-gestures.js"></script>
+  <script src="paint-strokes.js"></script>
+  <script src="paint-tools.js"></script>
   <script src="colouring.js"></script>
 </body>
 </html>

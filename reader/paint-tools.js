@@ -1,0 +1,143 @@
+'use strict';
+
+// The palette above the picture, and the drawer behind the dot: brush settings and more colours.
+
+const DRAWER_IDLE_MS = 20000; // an untouched drawer puts itself away
+const MOST_ADDED = 20; // colours of your own in the palette
+
+const tools = { colour: COLOURS[0][1], size: BRUSH * 100, opacity: 100, soft: 0, added: [] };
+try {
+  Object.assign(tools, JSON.parse(localStorage.getItem('tools')));
+} catch (error) {
+  console.warn('Brush settings could not be read:', error);
+}
+
+function saveTools() {
+  try {
+    localStorage.setItem('tools', JSON.stringify(tools));
+  } catch (error) {
+    console.warn('Brush settings could not be saved:', error);
+  }
+}
+
+/** The style a new stroke is painted in. */
+const brush = () => ({ c: tools.colour, w: tools.size / 100, a: tools.opacity / 100, s: tools.soft / 100 });
+
+// ---------- colours ----------
+/** `share` of the way from one #rrggbb colour to another. */
+function mix(from, to, share) {
+  const parts = [1, 3, 5].map((i) => {
+    const a = parseInt(from.slice(i, i + 2), 16), b = parseInt(to.slice(i, i + 2), 16);
+    return Math.round(a + (b - a) * share).toString(16).padStart(2, '0');
+  });
+  return `#${parts.join('')}`;
+}
+
+const HUES = COLOURS.filter(([name]) => name !== 'Black' && name !== 'White');
+const SHADES = [
+  ...HUES.map(([name, value]) => [`Pastel ${name.toLowerCase()}`, mix(value, '#ffffff', 0.55)]),
+  ...HUES.map(([name, value]) => [`Dark ${name.toLowerCase()}`, mix(value, '#000000', 0.42)]),
+];
+
+function swatchButton(name, value, onPick) {
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
+  swatch.className = 'swatch';
+  swatch.style.background = value;
+  swatch.setAttribute('aria-label', name);
+  swatch.addEventListener('pointerdown', onPick);
+  return swatch;
+}
+
+function pickColour(value) {
+  tools.colour = value;
+  saveTools();
+  showPalette();
+}
+
+function showPalette() {
+  const palette = [...COLOURS, ...tools.added.map((value) => ['Added colour', value])];
+  $('swatches').replaceChildren(...palette.map(([name, value]) => {
+    const swatch = swatchButton(name, value, () => pickColour(value));
+    swatch.setAttribute('aria-pressed', String(value === tools.colour));
+    return swatch;
+  }));
+  showSample();
+}
+
+/** Puts a colour in the palette and picks it, or takes it out again. */
+function toggleAdded(value) {
+  if (tools.added.includes(value)) {
+    tools.added = tools.added.filter((other) => other !== value);
+    if (tools.colour === value) tools.colour = COLOURS[0][1];
+  } else {
+    tools.added = [...tools.added, value].slice(-MOST_ADDED);
+    tools.colour = value;
+  }
+  saveTools();
+  showShades();
+  showPalette();
+}
+
+function showShades() {
+  // Taps here use click, not pointerdown, so that the drawer can still be scrolled by dragging over them.
+  $('shades').replaceChildren(...SHADES.map(([name, value]) => {
+    const swatch = document.createElement('button');
+    swatch.type = 'button';
+    swatch.className = 'swatch';
+    swatch.style.background = value;
+    swatch.setAttribute('aria-label', name);
+    swatch.setAttribute('aria-pressed', String(tools.added.includes(value)));
+    swatch.onclick = () => toggleAdded(value);
+    return swatch;
+  }));
+}
+
+$('own-add').onclick = () => {
+  const value = $('own').value;
+  if (!tools.added.includes(value) && !COLOURS.some(([, other]) => other === value)) toggleAdded(value);
+  else pickColour(value);
+};
+
+// ---------- brush settings ----------
+/** A short stroke drawn with the present brush, on the paper colour. */
+function showSample() {
+  const canvas = $('sample');
+  canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+  // Widths are shares of a page, so the sample is drawn as if it were part of one.
+  const page = { width: 900, height: canvas.height, getContext: (type) => canvas.getContext(type) };
+  drawStroke(page, [brush(), 90, 500, 350, 500]);
+}
+
+for (const name of ['size', 'opacity', 'soft']) {
+  $(name).value = tools[name];
+  $(name).oninput = () => {
+    tools[name] = Number($(name).value);
+    saveTools();
+    showSample();
+  };
+}
+
+// ---------- drawer ----------
+let drawerTimer;
+
+function closeDrawer() {
+  clearTimeout(drawerTimer);
+  $('drawer').hidden = true;
+}
+
+function keepDrawerOpen() {
+  clearTimeout(drawerTimer);
+  drawerTimer = setTimeout(closeDrawer, DRAWER_IDLE_MS);
+}
+
+$('paint-menu').addEventListener('pointerup', () => {
+  if (!$('drawer').hidden) return closeDrawer();
+  $('drawer').hidden = false;
+  showSample();
+  keepDrawerOpen();
+});
+for (const type of ['pointerdown', 'input', 'scroll']) $('drawer').addEventListener(type, keepDrawerOpen);
+
+showShades();
+showPalette();
