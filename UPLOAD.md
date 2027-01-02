@@ -15,6 +15,7 @@ This folder is the one website for every book (author 2026-11-08): Milo's pictur
 Keep `privacy.html` in the repository: Google's YouTube uploader approval links to it, and the footer of `index.html` links to it.
 
 ## Afterwards
+- 2 Jan 2027: Colouring Fantastical Feasts for Adults (B0HYSD4M8Y, Books2Read `pGG0Rk`) out now on `colouring-for-adults.html`; Tomorrow, Milo! (B0HYSDZ712, `w88zRO`) out now on `milos-adventures.html`. Milo's First World Trip second edition (`0zY2EJ`) and First Dreams (`5OO2B1`) out now on `colouring-for-kids.html`.
 - The site has four pages sharing `style.css`: `index.html` (the three cards), `picture-books.html`, `colouring-for-kids.html` and `colouring-for-adults.html`.
 - When a book goes live, Claude finds its Books2Read link with Playwright and swaps its "Coming soon" for "Find it on Amazon" on its section page. Upload that page again.
 - A domain like miaprinsloo.com can be added later under **Settings > Pages > Custom domain**.
@@ -50,3 +51,4 @@ Keep `privacy.html` in the repository: Google's YouTube uploader approval links 
 - 22 Nov 2026: source folder levelled with live again (3 pages + 33 images copied from live, this note copied to live); hash-compare both ways first, other sessions push live directly.
 - 19 Nov 2026: Milo's Dream Lands (MFL) added as "Coming soon" on `colouring-for-kids.html`, pushed live (f2197b7): `cover-mfl-dream-lands.jpg` and `pv-mfl-*.jpg` from `_tools/website_previews_mfl.py` (close-ups avoid Milo's and Dog's hiding places). This copy of the page now matches the live one (it also carries the TAW block, whose pictures were uploaded from another branch).
 - 21 Nov 2026 (PR #67): this folder brought level with the live site. The live clone had run ahead (FF, FW, MM and TAW previews, even key pages, cleaned-up FL previews, the caption-width rule), so copying this folder over the live site would have rolled it back. Before any push, hash-compare both ways and copy only what is newer. Same day: the kids page Dream Lands strip was closed properly (it had swallowed both Flowers books and squashed their covers), and strips of 6+ pages scroll.
+- 1 Jan 2027: CS pot stripe and cafe chair fix (issue #172): cover, thumb, cafe and key page 4 images re-rendered with cs_website_previews.py and saved under -v2 names.
