@@ -2,7 +2,8 @@
 
 // The fill tool. A "cell" is everything a tap can reach without crossing a black line of the picture. Cells are
 // found from the picture on the spot, so the book files need nothing extra. A fill is saved as the mark
-// [{ t: 'fill', c: colour, a: opacity }, x, y] and found again when the page is repainted.
+// [{ t: 'fill', c: colour, a: opacity }, x, y] and found again when the page is repainted. A blend is a fill
+// with a second colour (blend-fill.js).
 
 const FILL_WIDTH = 1200; // the picture is searched at this width at most
 const LINE_DARKNESS = 190; // a pixel darker than this (0 to 255) is part of a line
@@ -108,18 +109,26 @@ function cellAt(walls, x, y) {
 
 const cellCanvas = document.createElement('canvas');
 
-/** Lays the cell's colour on the page's paint. */
-function paintCell(canvas, cell, { c, a }) {
+const rgb = (colour) => [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
+
+/** Lays the cell's colour, or its blend of two, on the page's paint. */
+function paintCell(canvas, cell, { c, a, c2, mode }) {
   const { mask, width, left, top, right, bottom } = cell;
   cellCanvas.width = right - left + 1;
   cellCanvas.height = bottom - top + 1;
   const pen = cellCanvas.getContext('2d');
   const picture = pen.createImageData(cellCanvas.width, cellCanvas.height);
-  const colour = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const colour = rgb(c), second = c2 && rgb(c2);
+  const weight = second && weightsFor(cell, mode);
   for (let y = top, p = 0; y <= bottom; y++) {
     for (let x = left; x <= right; x++, p += 4) {
       if (!mask[y * width + x]) continue;
-      picture.data.set(colour, p);
+      if (second) {
+        const share = weight(x, y);
+        for (let k = 0; k < 3; k++) picture.data[p + k] = colour[k] + (second[k] - colour[k]) * share;
+      } else {
+        picture.data.set(colour, p);
+      }
       picture.data[p + 3] = 255;
     }
   }
@@ -146,7 +155,8 @@ function fillAt(page, x, y, style) {
   if (!cell) return;
   const marks = paintingOf(page.span);
   const mark = [style, x, y];
-  const same = (other) => isFill(other) && other[0].c === style.c && other[0].a === style.a && startsIn(cell, other);
+  const same = (other) => isFill(other) && startsIn(cell, other)
+    && ['c', 'a', 'c2', 'mode'].every((key) => other[0][key] === style[key]);
   // The same fill again changes nothing: a baby may tap one cell a hundred times.
   if (marks.length && same(marks.at(-1))) return;
   // A solid fill hides every earlier fill of this cell, so those need not be kept.

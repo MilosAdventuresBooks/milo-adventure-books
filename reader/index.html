@@ -24,7 +24,7 @@
     <p id="status" role="status"></p>
     <p id="empty" hidden>No books yet. Tap <b>Add books</b> and choose your <b>.mbook</b> files.</p>
     <div id="books"></div>
-    <p id="version">Version 9</p>
+    <p id="version">Version 10</p>
   </main>
 
   <section id="reader" hidden>
@@ -55,7 +55,13 @@
       <aside id="drawer" hidden>
         <button id="paint-done" type="button">Finish</button>
         <div id="tool" role="group" aria-label="Tool">
-          <button type="button" value="brush">Brush</button><button type="button" value="fill">Fill</button>
+          <button type="button" value="brush">Brush</button><button type="button" value="fill">Fill</button><button type="button" value="blend">Blend</button>
+        </div>
+        <div id="blend" hidden>
+          <p>Tap an area to blend your colour with this one:</p>
+          <div id="seconds"></div>
+          <button id="swap" type="button">Swap the two colours</button>
+          <div id="modes" role="group" aria-label="Way of blending"></div>
         </div>
         <label>Size<input id="size" type="range" min="1" max="20" step="0.5"></label>
         <label>Opacity<input id="opacity" type="range" min="10" max="100" step="5"></label>
@@ -86,6 +92,7 @@
   <script src="safe-gestures.js"></script>
   <script src="paint-strokes.js"></script>
   <script src="cell-fill.js"></script>
+  <script src="blend-fill.js"></script>
   <script src="paint-tools.js"></script>
   <script src="colouring.js"></script>
 </body>

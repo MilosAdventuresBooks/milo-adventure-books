@@ -72,7 +72,7 @@ function pointOn(page, { clientX, clientY }) {
   ];
 }
 
-/** The fill tool: a touch colours the whole cell it lands in, and dragging does nothing more. */
+/** The fill and blend tools: a touch colours the whole cell it lands in, and dragging does nothing more. */
 function fillTouched(event) {
   for (const page of shown) {
     const [x, y] = pointOn(page, event);
@@ -106,7 +106,7 @@ function extend(finger, event) {
 
 // The whole sheet takes the touch, so a stroke starting beside the picture still paints once it crosses it.
 $('sheet').addEventListener('pointerdown', (event) => {
-  if (tools.tool === 'fill') return fillTouched(event);
+  if (tools.tool !== 'brush') return fillTouched(event);
   $('sheet').setPointerCapture?.(event.pointerId);
   const finger = { style: brush(), on: new Map() };
   strokes.set(event.pointerId, finger);
