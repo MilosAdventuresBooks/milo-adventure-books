@@ -2,6 +2,7 @@
 
 // How paint is kept and drawn. Each painted page is one localStorage entry: a list of marks, oldest first.
 // A brush stroke is [style, x, y, x, y, ...], with the style { c: colour, w: width, a: opacity, s: softness }.
+// A filled cell is another kind of mark: see cell-fill.js.
 
 // The main colours, sampled from the Colourful Picnic covers, plus grey and white.
 const COLOURS = [
@@ -85,14 +86,29 @@ function drawLatest(canvas, [style, ...points]) {
   strokePath(pen, canvas, points, Math.max(0, points.length - 4));
 }
 
-function paintPage(canvas, span) {
-  for (const mark of paintingOf(span)) drawStroke(canvas, mark);
+/** Repaints a page. Fills need its picture, so a page with fills is painted once `image` has loaded. */
+function paintPage(canvas, span, image) {
+  const marks = paintingOf(span);
+  if (marks.some(isFill) && !(image.complete && image.naturalWidth)) {
+    image.decode().then(() => paintPage(canvas, span, image))
+      .catch((error) => console.warn('Fills could not be painted:', error));
+    return;
+  }
+  canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+  for (const mark of marks) {
+    if (!isFill(mark)) {
+      drawStroke(canvas, mark);
+      continue;
+    }
+    const cell = cellAt(wallsOf(span, image), mark[1], mark[2]);
+    if (cell) paintCell(canvas, cell, mark[0]);
+  }
 }
 
-function paintCanvas(span, width) {
+function paintCanvas(span, width, image) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = Math.round(width / book.aspect);
-  paintPage(canvas, span);
+  paintPage(canvas, span, image);
   return canvas;
 }

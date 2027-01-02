@@ -1,6 +1,6 @@
 // Keeps the app itself on the iPad so it opens with no internet. Books live in IndexedDB, not here.
-const CACHE = 'bookshelf-v8'; // bump with the version in index.html when any app file changes
-const FILES = ['./', 'index.html', 'reader.css', 'reader.js', 'colouring.js', 'safe-gestures.js', 'paint-strokes.js', 'paint-tools.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const CACHE = 'bookshelf-v9'; // bump with the version in index.html when any app file changes
+const FILES = ['./', 'index.html', 'reader.css', 'reader.js', 'colouring.js', 'safe-gestures.js', 'paint-strokes.js', 'cell-fill.js', 'paint-tools.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((file) => new Request(file, { cache: 'reload' })))).then(() => self.skipWaiting()));

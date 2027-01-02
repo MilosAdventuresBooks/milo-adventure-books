@@ -29,10 +29,10 @@ function layPaper() {
   shown = spans.map((span) => {
     const element = document.createElement('div');
     element.className = 'painted';
-    const canvas = paintCanvas(span, Math.round(width * density));
     const image = new Image();
     image.src = url(span);
     image.alt = '';
+    const canvas = paintCanvas(span, Math.round(width * density), image);
     element.append(canvas, image);
     return { span, element, canvas, image };
   });
@@ -63,12 +63,27 @@ function finishStroke(page, { stroke, layer }) {
   spareLayers.push(layer);
 }
 
+/** Where a touch falls on a page, in saved-point units. */
+function pointOn(page, { clientX, clientY }) {
+  const box = page.element.getBoundingClientRect();
+  return [
+    Math.round(((clientX - box.left) / box.width) * UNIT),
+    Math.round(((clientY - box.top) / box.height) * UNIT),
+  ];
+}
+
+/** The fill tool: a touch colours the whole cell it lands in, and dragging does nothing more. */
+function fillTouched(event) {
+  for (const page of shown) {
+    const [x, y] = pointOn(page, event);
+    if (x >= 0 && x <= UNIT && y >= 0 && y <= UNIT) fillAt(page, x, y, fillStyleNow());
+  }
+}
+
 /** Adds the finger's position to the stroke on every page the brush is touching. */
 function extend(finger, event) {
   for (const page of shown) {
-    const box = page.element.getBoundingClientRect();
-    const x = Math.round(((event.clientX - box.left) / box.width) * UNIT);
-    const y = Math.round(((event.clientY - box.top) / box.height) * UNIT);
+    const [x, y] = pointOn(page, event);
     const edge = finger.style.w * UNIT;
     let mark = finger.on.get(page);
     if (x < -edge || x > UNIT + edge || y < -edge || y > UNIT + edge) {
@@ -91,6 +106,7 @@ function extend(finger, event) {
 
 // The whole sheet takes the touch, so a stroke starting beside the picture still paints once it crosses it.
 $('sheet').addEventListener('pointerdown', (event) => {
+  if (tools.tool === 'fill') return fillTouched(event);
   $('sheet').setPointerCapture?.(event.pointerId);
   const finger = { style: brush(), on: new Map() };
   strokes.set(event.pointerId, finger);

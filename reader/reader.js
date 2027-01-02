@@ -192,7 +192,7 @@ function fill(element, span) {
     if (paintingOf(span).length) {
       const painted = document.createElement('div');
       painted.className = 'painted';
-      painted.append(paintCanvas(span, CANVAS_WIDTH), image);
+      painted.append(paintCanvas(span, CANVAS_WIDTH, image), image);
       element.append(painted);
     } else {
       element.append(image);
@@ -529,7 +529,7 @@ async function drawThumb(canvas, span) {
     if (paintingOf(span).length) {
       pen.fillStyle = '#efe3cb'; // the beige paper of .painted
       pen.fillRect(0, 0, canvas.width, canvas.height);
-      pen.drawImage(paintCanvas(span, canvas.width), 0, 0);
+      pen.drawImage(paintCanvas(span, canvas.width, image), 0, 0);
       pen.globalCompositeOperation = 'multiply';
     }
     pen.drawImage(image, 0, 0, canvas.width, canvas.height);

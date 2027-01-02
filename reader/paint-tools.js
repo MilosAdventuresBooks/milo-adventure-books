@@ -5,7 +5,7 @@
 const DRAWER_IDLE_MS = 20000; // an untouched drawer puts itself away
 const MOST_ADDED = 20; // colours of your own in the palette
 
-const tools = { colour: COLOURS[0][1], size: BRUSH * 100, opacity: 100, soft: 0, added: [] };
+const tools = { tool: 'brush', colour: COLOURS[0][1], size: BRUSH * 100, opacity: 100, soft: 0, added: [] };
 try {
   Object.assign(tools, JSON.parse(localStorage.getItem('tools')));
 } catch (error) {
@@ -22,6 +22,9 @@ function saveTools() {
 
 /** The style a new stroke is painted in. */
 const brush = () => ({ c: tools.colour, w: tools.size / 100, a: tools.opacity / 100, s: tools.soft / 100 });
+
+/** The style a cell is filled in. */
+const fillStyleNow = () => ({ t: 'fill', c: tools.colour, a: tools.opacity / 100 });
 
 // ---------- colours ----------
 /** `share` of the way from one #rrggbb colour to another. */
@@ -104,6 +107,15 @@ $('own-add').onclick = () => {
 function showSample() {
   const canvas = $('sample');
   canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+  if (tools.tool === 'fill') {
+    const pen = canvas.getContext('2d');
+    pen.save();
+    pen.globalAlpha = tools.opacity / 100;
+    pen.fillStyle = tools.colour;
+    pen.fillRect(40, 24, canvas.width - 80, canvas.height - 48);
+    pen.restore();
+    return;
+  }
   // Widths are shares of a page, so the sample is drawn as if it were part of one.
   const page = { width: 900, height: canvas.height, getContext: (type) => canvas.getContext(type) };
   drawStroke(page, [brush(), 90, 500, 350, 500]);
@@ -115,6 +127,23 @@ for (const name of ['size', 'opacity', 'soft']) {
     tools[name] = Number($(name).value);
     saveTools();
     showSample();
+  };
+}
+
+/** Shows which tool is in hand. Size and soft edge mean nothing to the fill tool. */
+function showTool() {
+  for (const button of $('tool').children) {
+    button.setAttribute('aria-pressed', String(button.value === tools.tool));
+  }
+  for (const name of ['size', 'soft']) $(name).parentElement.hidden = tools.tool === 'fill';
+  showSample();
+}
+
+for (const button of $('tool').children) {
+  button.onclick = () => {
+    tools.tool = button.value;
+    saveTools();
+    showTool();
   };
 }
 
@@ -141,3 +170,4 @@ for (const type of ['pointerdown', 'input', 'scroll']) $('drawer').addEventListe
 
 showShades();
 showPalette();
+showTool();
