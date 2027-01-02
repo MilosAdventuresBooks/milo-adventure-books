@@ -24,7 +24,7 @@
     <p id="status" role="status"></p>
     <p id="empty" hidden>No books yet. Tap <b>Add books</b> and choose your <b>.mbook</b> files.</p>
     <div id="books"></div>
-    <p id="version">Version 10</p>
+    <p id="version">Version 11</p>
   </main>
 
   <section id="reader" hidden>
@@ -48,12 +48,13 @@
         <div id="swatches" role="group" aria-label="Colour"></div>
       </nav>
       <div id="sheet"><div id="paper"></div></div>
-      <button id="paint-back" class="corner turner" type="button" aria-label="Page before: drag to the right">‹<small>drag →</small></button>
-      <button id="paint-next" class="corner turner" type="button" aria-label="Next page: drag to the left">›<small>← drag</small></button>
+      <button id="paint-back" class="corner turner" type="button" aria-label="Page before: drag up, then right">‹<small>↑ then →</small></button>
+      <button id="paint-next" class="corner turner" type="button" aria-label="Next page: drag up, then left">›<small>↑ then ←</small></button>
       <button id="paint-clean" class="corner" type="button">Clean</button>
       <button id="paint-menu" class="corner" type="button" aria-label="More"><i></i></button>
       <aside id="drawer" hidden>
         <button id="paint-done" type="button">Finish</button>
+        <button id="undo" type="button">Undo</button>
         <div id="tool" role="group" aria-label="Tool">
           <button type="button" value="brush">Brush</button><button type="button" value="fill">Fill</button><button type="button" value="blend">Blend</button>
         </div>
@@ -93,6 +94,7 @@
   <script src="paint-strokes.js"></script>
   <script src="cell-fill.js"></script>
   <script src="blend-fill.js"></script>
+  <script src="paint-undo.js"></script>
   <script src="paint-tools.js"></script>
   <script src="colouring.js"></script>
 </body>

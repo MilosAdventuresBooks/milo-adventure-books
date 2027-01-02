@@ -210,9 +210,11 @@ function keepDrawerOpen() {
 
 $('paint-menu').addEventListener('pointerup', () => {
   if (!$('drawer').hidden) return closeDrawer();
-  $('drawer').hidden = false;
-  showSample();
-  keepDrawerOpen();
+  askForL('Draw an L for the tools', () => {
+    $('drawer').hidden = false;
+    showSample();
+    keepDrawerOpen();
+  });
 });
 for (const type of ['pointerdown', 'input', 'scroll']) $('drawer').addEventListener(type, keepDrawerOpen);
 

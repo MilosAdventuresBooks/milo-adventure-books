@@ -1,27 +1,9 @@
 'use strict';
 
-// Controls a baby cannot work: arrows that must be dragged, and an L drawn before anything is wiped or left.
+// Controls a baby cannot work: page arrows dragged up and then across, and an L drawn before anything is wiped,
+// left or opened.
 
-const DRAG_PX = 80; // how far a page arrow must be dragged
 const LOCK_IDLE_MS = 6000; // an untouched gesture pad puts itself away
-
-/** Runs `action` when the button is dragged `direction` (1 right, -1 left). A tap does nothing at all. */
-function onDrag(button, direction, action) {
-  let start;
-  button.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary) return;
-    button.setPointerCapture?.(event.pointerId);
-    start = { id: event.pointerId, x: event.clientX, y: event.clientY };
-  });
-  button.addEventListener('pointerup', (event) => {
-    if (start?.id !== event.pointerId) return;
-    const across = (event.clientX - start.x) * direction;
-    const upOrDown = Math.abs(event.clientY - start.y);
-    start = undefined;
-    if (across >= DRAG_PX && upOrDown < across) action();
-  });
-  button.addEventListener('pointercancel', () => { start = undefined; });
-}
 
 /** True for one line drawn down and then to the right. Scribbles are too long for their two legs. */
 function isL(points) {
@@ -33,6 +15,32 @@ function isL(points) {
   if (Math.abs(corner.x - first.x) > 0.45 * down || Math.abs(last.y - corner.y) > 0.45 * across) return false;
   const drawn = points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
   return drawn <= 1.35 * (down + across);
+}
+
+/**
+ * Runs `action` when the button is dragged up and then `direction` (1 right, -1 left). A tap does nothing, and
+ * nor does a resting hand that slides off sideways: it has not gone up first.
+ */
+function onTurnDrag(button, direction, action) {
+  let id, path;
+  // The same two legs as the L, turned over, so that isL can judge them.
+  const turned = ({ clientX, clientY }) => ({ x: clientX * direction, y: -clientY });
+  button.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary) return;
+    button.setPointerCapture?.(event.pointerId);
+    id = event.pointerId;
+    path = [turned(event)];
+  });
+  button.addEventListener('pointermove', (event) => {
+    if (event.pointerId === id) path?.push(turned(event));
+  });
+  button.addEventListener('pointerup', (event) => {
+    if (event.pointerId !== id || !path) return;
+    const turn = isL([...path, turned(event)]);
+    path = undefined;
+    if (turn) action();
+  });
+  button.addEventListener('pointercancel', () => { path = undefined; });
 }
 
 let lockAction, lockTimer, trace;

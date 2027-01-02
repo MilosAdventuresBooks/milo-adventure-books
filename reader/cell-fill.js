@@ -148,8 +148,8 @@ function startsIn(cell, [, x, y]) {
   return cell.mask[py * cell.width + px] === 1;
 }
 
-/** Fills the cell of a shown page that was tapped. */
-function fillAt(page, x, y, style) {
+/** Fills the cell of a shown page that was tapped, as part of an undo step. */
+function fillAt(page, x, y, style, step) {
   if (!page.image.complete || !page.image.naturalWidth) return;
   const cell = cellAt(wallsOf(page.span, page.image), x, y);
   if (!cell) return;
@@ -159,11 +159,15 @@ function fillAt(page, x, y, style) {
     && ['c', 'a', 'c2', 'mode'].every((key) => other[0][key] === style[key]);
   // The same fill again changes nothing: a baby may tap one cell a hundred times.
   if (marks.length && same(marks.at(-1))) return;
-  // A solid fill hides every earlier fill of this cell, so those need not be kept.
+  // A solid fill hides every earlier fill of this cell, so those need not be kept (except by undo).
+  const removed = [];
   if (style.a === 1) {
-    for (let i = marks.length - 1; i >= 0; i--) if (isFill(marks[i]) && startsIn(cell, marks[i])) marks.splice(i, 1);
+    for (let i = marks.length - 1; i >= 0; i--) {
+      if (isFill(marks[i]) && startsIn(cell, marks[i])) removed.unshift({ index: i, mark: marks.splice(i, 1)[0] });
+    }
   }
   marks.push(mark);
+  noteChange(step, page.span, [mark], removed);
   paintCell(page.canvas, cell, style);
   savePaint(page.span);
 }

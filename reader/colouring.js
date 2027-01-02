@@ -2,7 +2,8 @@
 
 // A colouring view over the pages on screen. Built for a baby's hands: every touch on the picture paints,
 // only the colour swatches act on one tap, and nothing destructive acts on a tap alone: the page arrows in
-// the bottom corners are dragged inwards, and Clean and Finish ask for an L to be drawn (safe-gestures.js).
+// the bottom corners are dragged up and then inwards, and the drawer, Clean and Finish ask for an L to be drawn
+// (safe-gestures.js).
 // The paint lies on beige paper under the picture, which is multiplied over it: the black lines stay black,
 // and white paint shows.
 
@@ -74,9 +75,10 @@ function pointOn(page, { clientX, clientY }) {
 
 /** The fill and blend tools: a touch colours the whole cell it lands in, and dragging does nothing more. */
 function fillTouched(event) {
+  const step = [];
   for (const page of shown) {
     const [x, y] = pointOn(page, event);
-    if (x >= 0 && x <= UNIT && y >= 0 && y <= UNIT) fillAt(page, x, y, fillStyleNow());
+    if (x >= 0 && x <= UNIT && y >= 0 && y <= UNIT) fillAt(page, x, y, fillStyleNow(), step);
   }
 }
 
@@ -95,6 +97,7 @@ function extend(finger, event) {
       mark = { stroke: [finger.style, x, y], layer: layerFor(page, finger.style) };
       finger.on.set(page, mark);
       paintingOf(page.span).push(mark.stroke);
+      noteChange(finger.step, page.span, [mark.stroke]);
     } else if (Math.hypot(x - mark.stroke.at(-2), y - mark.stroke.at(-1)) >= STEP) {
       mark.stroke.push(x, y);
     } else {
@@ -108,7 +111,7 @@ function extend(finger, event) {
 $('sheet').addEventListener('pointerdown', (event) => {
   if (tools.tool !== 'brush') return fillTouched(event);
   $('sheet').setPointerCapture?.(event.pointerId);
-  const finger = { style: brush(), on: new Map() };
+  const finger = { style: brush(), on: new Map(), step: [] };
   strokes.set(event.pointerId, finger);
   extend(finger, event);
 });
@@ -148,18 +151,25 @@ $('colour').onclick = () => {
   layPaper();
 };
 $('sheet').addEventListener('pointerdown', closeDrawer);
-onDrag($('paint-back'), 1, () => turnPaper(-1));
-onDrag($('paint-next'), -1, () => turnPaper(1));
+onTurnDrag($('paint-back'), 1, () => turnPaper(-1));
+onTurnDrag($('paint-next'), -1, () => turnPaper(1));
 $('paint-clean').addEventListener('pointerup', () => {
   closeDrawer();
   askForL('Draw an L to clean', () => {
+    const step = [];
     for (const page of shown) {
-      paintingOf(page.span).length = 0;
+      const marks = paintingOf(page.span);
+      if (marks.length) noteChange(step, page.span, [], marks.splice(0).map((mark, index) => ({ index, mark })));
       savePaint(page.span);
     }
     layPaper();
   });
 });
+// Undo needs no gesture of its own: the drawer it is in already did.
+$('undo').onclick = () => {
+  undoPaint(shown.map((page) => page.span));
+  for (const page of shown) paintPage(page.canvas, page.span, page.image);
+};
 $('paint-done').onclick = () => {
   closeDrawer();
   askForL('Draw an L to finish', () => {
