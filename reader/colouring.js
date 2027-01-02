@@ -1,7 +1,8 @@
 'use strict';
 
 // A colouring view over the pages on screen. Built for a baby's hands: every touch on the picture paints,
-// only the colour swatches act on one tap, and everything else needs two.
+// only the colour swatches act on one tap, and nothing else acts on a tap alone: the page arrows in the
+// bottom corners are dragged inwards, and Clean and Finish ask for an L to be drawn.
 // The paint lies on beige paper under the picture, which is multiplied over it: the black lines stay black,
 // and white paint shows.
 
@@ -15,8 +16,8 @@ const BRUSH = 0.055; // brush width as a share of one page's width
 const UNIT = 1000; // saved points are thousandths of the page's width and height
 const STEP = 6; // a finger must move this far before another point is kept, to save room
 const CANVAS_WIDTH = 900; // of a coloured page shown in the book
-const ARMED_MS = 3000; // how long a first tap waits for the second
-const APART_MS = 300; // quicker than this is a slap, not two taps
+const DRAG_PX = 80; // how far a page arrow must be dragged
+const LOCK_IDLE_MS = 6000; // an untouched gesture pad or drawer puts itself away
 
 // ---------- saved paint ----------
 // One localStorage entry per painted page: a list of [colour, x, y, x, y, ...] strokes.
@@ -81,6 +82,8 @@ let shown = []; // the pages on the paper: { span, element, canvas }
 
 /** Blank backs are left out, so a single-sided colouring page fills the screen. */
 function layPaper() {
+  // A finger still down when the iPad turns must not lose its stroke.
+  for (const finger of strokes.values()) for (const page of finger.on.keys()) savePaint(page.span);
   strokes.clear();
   let spans = views[position].filter((span) => span && !span[2]);
   if (!spans.length) spans = views[position].filter(Boolean);
@@ -152,28 +155,77 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && !$('colouring').hidden) shown.forEach((page) => savePaint(page.span));
 });
 
-/** Runs `action` on the second of two separate taps, so one slap does nothing. */
-function onTwoTaps(button, action) {
-  const label = button.textContent;
-  let armedAt = 0, timer;
-  const disarm = () => {
-    armedAt = 0;
-    clearTimeout(timer);
-    button.textContent = label;
-    button.classList.toggle('armed', false);
-  };
-  button.addEventListener('pointerup', () => {
-    if (!armedAt) {
-      armedAt = Date.now();
-      button.textContent = 'Tap again';
-      button.classList.toggle('armed', true);
-      timer = setTimeout(disarm, ARMED_MS);
-    } else if (Date.now() - armedAt >= APART_MS) {
-      disarm();
-      action();
-    }
+// ---------- controls a baby cannot work ----------
+/** Runs `action` when the button is dragged `direction` (1 right, -1 left). A tap does nothing at all. */
+function onDrag(button, direction, action) {
+  let start;
+  button.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary) return;
+    button.setPointerCapture?.(event.pointerId);
+    start = { id: event.pointerId, x: event.clientX, y: event.clientY };
   });
+  button.addEventListener('pointerup', (event) => {
+    if (start?.id !== event.pointerId) return;
+    const across = (event.clientX - start.x) * direction;
+    const upOrDown = Math.abs(event.clientY - start.y);
+    start = undefined;
+    if (across >= DRAG_PX && upOrDown < across) action();
+  });
+  button.addEventListener('pointercancel', () => { start = undefined; });
 }
+
+/** True for one line drawn down and then to the right. Scribbles are too long for their two legs. */
+function isL(points) {
+  if (points.length < 3) return false;
+  const first = points[0], last = points.at(-1);
+  const corner = points.reduce((best, p) => (p.y - p.x > best.y - best.x ? p : best));
+  const down = corner.y - first.y, across = last.x - corner.x;
+  if (down < 80 || across < 60) return false;
+  if (Math.abs(corner.x - first.x) > 0.45 * down || Math.abs(last.y - corner.y) > 0.45 * across) return false;
+  const drawn = points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
+  return drawn <= 1.35 * (down + across);
+}
+
+let lockAction, lockTimer, trace, drawerTimer;
+
+function closeLock() {
+  clearTimeout(lockTimer);
+  lockAction = trace = undefined;
+  $('lock').hidden = true;
+}
+
+/** Asks for the gesture before `action` runs. Anything else drawn or tapped puts the pad away. */
+function askForL(title, action) {
+  closeDrawer();
+  lockAction = action;
+  $('lock-title').textContent = title;
+  $('lock').hidden = false;
+  clearTimeout(lockTimer);
+  lockTimer = setTimeout(closeLock, LOCK_IDLE_MS);
+}
+
+function closeDrawer() {
+  clearTimeout(drawerTimer);
+  $('drawer').hidden = true;
+}
+
+const point = ({ clientX, clientY }) => ({ x: clientX, y: clientY });
+$('lock').addEventListener('pointerdown', (event) => {
+  if (!event.isPrimary) return closeLock(); // a second finger is not an adult drawing
+  $('lock').setPointerCapture?.(event.pointerId);
+  clearTimeout(lockTimer);
+  trace = [point(event)];
+});
+$('lock').addEventListener('pointermove', (event) => {
+  if (event.isPrimary) trace?.push(point(event));
+});
+$('lock').addEventListener('pointerup', (event) => {
+  if (!event.isPrimary || !trace) return;
+  const action = isL([...trace, point(event)]) ? lockAction : undefined;
+  closeLock();
+  action?.();
+});
+$('lock').addEventListener('pointercancel', closeLock);
 
 function turnPaper(step) {
   const target = position + step;
@@ -200,23 +252,32 @@ $('swatches').replaceChildren(...swatches);
 
 $('colour').onclick = () => {
   showBar(false);
+  closeDrawer();
+  closeLock();
   $('colouring').hidden = false;
   layPaper();
 };
-onTwoTaps($('paint-done'), () => {
-  $('colouring').hidden = true;
-  render(); // the book now shows the page as coloured
+$('paint-menu').addEventListener('pointerup', () => {
+  if (!$('drawer').hidden) return closeDrawer();
+  $('drawer').hidden = false;
+  drawerTimer = setTimeout(closeDrawer, LOCK_IDLE_MS);
 });
-onTwoTaps($('paint-back'), () => turnPaper(-1));
-onTwoTaps($('paint-next'), () => turnPaper(1));
-onTwoTaps($('paint-clean'), () => {
+$('sheet').addEventListener('pointerdown', closeDrawer);
+onDrag($('paint-back'), 1, () => turnPaper(-1));
+onDrag($('paint-next'), -1, () => turnPaper(1));
+$('paint-clean').addEventListener('pointerup', () => askForL('Draw an L to clean', () => {
   for (const page of shown) {
     paintingOf(page.span).length = 0;
     savePaint(page.span);
   }
   layPaper();
-});
+}));
+$('paint-done').addEventListener('pointerup', () => askForL('Draw an L to finish', () => {
+  $('colouring').hidden = true;
+  render(); // the book now shows the page as coloured
+}));
 
 // A resting finger must only paint: this stops the iPad opening its own long-press preview.
-$('sheet').addEventListener('touchstart', (event) => event.preventDefault(), { passive: false });
-window.addEventListener('resize', () => { if (!$('colouring').hidden) layPaper(); });
+$('colouring').addEventListener('touchstart', (event) => event.preventDefault(), { passive: false });
+// Turning the iPad: lay the paper again once the sheet has its new size. Safari's resize event can come too soon.
+new ResizeObserver(() => { if (!$('colouring').hidden) layPaper(); }).observe($('sheet'));

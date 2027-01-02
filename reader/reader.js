@@ -67,10 +67,7 @@ async function recover() {
   if (Date.now() - recoveredAt < 5000) return;
   recoveredAt = Date.now();
   database = openDatabase();
-  if ($('reader').hidden) {
-    await showShelf();
-    return;
-  }
+  if ($('reader').hidden) return; // the shelf says which book is damaged
   book = { ...await loadBook(book.code), page: book.page };
   urls.forEach(URL.revokeObjectURL);
   urls.clear();
@@ -112,14 +109,24 @@ async function showShelf() {
     cover.alt = '';
     shelfUrls.push(cover.src);
     button.append(cover, book.title);
+    cover.onerror = () => showLost(book);
     button.onclick = async () => {
-      if ($('shelf').classList.contains('editing')) await removeBook(book);
-      else openBook(await loadBook(book.code));
+      if ($('shelf').classList.contains('editing')) return removeBook(book);
+      try {
+        openBook(await loadBook(book.code));
+      } catch (error) {
+        console.warn('This book cannot be read:', book.code, error);
+        showLost(book);
+      }
     };
     row.append(button);
   }
   $('empty').hidden = books.length > 0;
   $('edit').hidden = books.length === 0;
+}
+
+function showLost(book) {
+  $('status').textContent = `"${book.title}" has lost its pictures. Remove it, then add its file again.`;
 }
 
 async function removeBook(book) {
@@ -141,8 +148,9 @@ $('files').onchange = async (event) => {
     $('status').textContent = `Adding ${index + 1} of ${files.length}: ${file.name}`;
     try {
       const book = await parseBook(file);
-      const previous = await store('readonly', (s) => s.get(book.code));
-      await store('readwrite', (s) => s.put({ ...book, page: previous?.page ?? 0 }));
+      // Copied into memory first: a picked file may only point at iCloud.
+      book.file = new Blob([await file.arrayBuffer()]);
+      await store('readwrite', (s) => s.put(book));
     } catch (error) {
       console.error(file.name, error);
       failed.push(`${file.name} (${error?.message ?? 'could not be saved'})`);
@@ -309,6 +317,7 @@ function viewFor(page) {
 
 function openBook(chosen) {
   book = chosen;
+  book.page = Number(localStorage.getItem(pageKey(book.code)) ?? book.page ?? 0);
   $('shelf').hidden = true;
   $('reader').hidden = false;
   showBar(false);
@@ -321,10 +330,16 @@ function openBook(chosen) {
   keepAwake();
 }
 
-async function closeBook() {
+/**
+ * The page you were on is kept apart from the book. Writing the whole book back each time it closes is a
+ * likely way for Safari to damage its saved file, which loses every picture in it.
+ */
+const pageKey = (code) => `page:${code}`;
+
+function closeBook() {
   const finished = position === views.length - 1;
   try {
-    await store('readwrite', (s) => s.put({ ...book, page: finished ? 0 : book.page }));
+    localStorage.setItem(pageKey(book.code), finished ? 0 : book.page);
   } catch (error) {
     console.warn('The page you were on could not be saved:', error);
   }
@@ -582,7 +597,8 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowRight') go(position + 1);
   if (event.key === 'ArrowLeft') go(position - 1);
 });
-window.addEventListener('resize', () => { if (!$('reader').hidden) render(); });
+// Not the window's resize event: when an iPad turns, Safari can send it before the new size is in place.
+new ResizeObserver(() => { if (!$('reader').hidden && !turning) render(); }).observe(stage);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !$('reader').hidden) keepAwake();
 });

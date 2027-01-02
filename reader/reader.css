@@ -56,16 +56,43 @@ button, .button {
 /* Colouring */
 #colouring { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; background: #1d1a17; touch-action: none; }
 #palette {
-  display: flex; flex-direction: column; gap: 14px; align-items: center;
-  padding: calc(env(safe-area-inset-top) + 10px) 8px 10px; background: #2b2622;
+  display: flex; justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 10px) 72px 10px; background: #2b2622;
 }
-#swatches, .holds { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
-.holds { gap: 28px; }
-.holds button { min-width: 6.5em; touch-action: none; }
-.holds button.armed { background: #b5541f; }
+#swatches { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .swatch { width: 52px; height: 52px; padding: 0; border: 3px solid #0000; }
 .swatch[aria-pressed="true"] { border-color: #fff; transform: scale(1.18); }
-#sheet { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; margin: 8px 8px calc(env(safe-area-inset-bottom) + 8px); }
+#sheet {
+  flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  margin: 8px 8px calc(env(safe-area-inset-bottom) + 72px);
+}
+/* Sideways there is room beside the picture for the arrows. */
+@media (orientation: landscape) { #sheet { margin: 8px 76px calc(env(safe-area-inset-bottom) + 8px); } }
+
+/* Dim on purpose, and no change when touched: nothing here should catch a baby's eye. */
+.corner {
+  position: absolute; width: 60px; height: 56px; padding: 0; border-radius: 14px; background: none;
+  color: #8d8277; touch-action: none; font-size: .85rem; line-height: 1.1;
+}
+.turner { bottom: calc(env(safe-area-inset-bottom) + 12px); font-size: 2rem; }
+.turner small { display: block; font-size: .7rem; }
+#paint-back { left: 8px; }
+#paint-next { right: 8px; }
+#paint-clean { left: 6px; top: calc(env(safe-area-inset-top) + 8px); }
+#paint-menu { right: 6px; top: calc(env(safe-area-inset-top) + 8px); }
+#paint-menu i { display: block; width: 12px; height: 12px; margin: auto; border-radius: 50%; background: currentColor; }
+
+#drawer {
+  position: absolute; z-index: 1; right: 0; top: calc(env(safe-area-inset-top) + 68px);
+  display: flex; flex-direction: column; gap: 16px; padding: 16px; border-radius: 16px 0 0 16px;
+  background: #2b2622; box-shadow: 0 8px 24px #000a;
+}
+#lock { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; background: #0008; }
+#lock-pad { width: 300px; padding: 16px; border-radius: 20px; background: #2b2622; color: #b9ad9f; text-align: center; }
+#lock-pad p { margin: 0 0 8px; }
+#lock-pad svg { width: 100%; display: block; fill: #6b5d51; stroke: #6b5d51; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+#lock-pad path { fill: none; stroke-dasharray: 2 7; }
+
 #paper { display: flex; flex: none; }
 #paper .painted { position: relative; flex: 1; min-width: 0; }
 /* Beige paper, the paint on it, and the picture multiplied over both. */
